@@ -11,6 +11,20 @@ site.elev = 5188 #meters, about
 
 camera = CloudCamera()
 camera.set_image_format('Medium Fine JPEG')
+camera.set_iso('Auto')
+
+#config = camera.camera.get_config()
+
+#bulb = config.get_child_by_name('eosremoterelease')
+#print(bulb.get_value())
+#bulb.set_value('None')
+
+#iso = config.get_child_by_name('iso')
+#iso.set_value('2500')
+#iso.set_value('Auto')
+#camera.camera.set_config(config)
+
+
 wait_time = 15
 
 while True:
@@ -21,7 +35,7 @@ while True:
     if sun_el < -10:
         #nighttime
         #speed='10'
-        speed= '5'
+        speed= '25'
     elif sun_el < 0:
         #dusk
         #speed = '1'
