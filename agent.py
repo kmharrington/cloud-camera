@@ -1,5 +1,7 @@
 ## OCS Agent for Cloud Camera
 
+import os
+import glob
 import time
 import numpy as np
 import datetime as dt
@@ -15,6 +17,8 @@ from camera import (
     get_file_from_now,
     SHUTTER_SPEEDS,
 )
+
+from socs.db.suprsync import SupRsyncFilesManager
 
 def valid_el(el):
     return -90<el<90
@@ -39,14 +43,20 @@ class CloudCameraAgent:
             taking photos or not. This is used to exit the Process loop by changing it to False via the count.stop() command. 
     """
 
-    def __init__(self, agent, save_dir):
+    def __init__(self, agent, save_dir, db_path, archive_name):
         self.agent = agent
         self.log = agent.log
         self.lock = TimeoutLock(default_timeout=5)
         self.camera = None
-        self.site = None
         self.save_dir = save_dir
+        self.db_path = db_path
+        self.archive_name = archive_name
+        self.site = None
         self._running = False
+
+        self.srfm = SupRsyncFilesManager(db_path)
+
+        #self.agent.register_feed('photo_data', record=True, 
     
     def setup_site(self):
         ### perhaps one day we want these to be parameters
@@ -61,12 +71,13 @@ class CloudCameraAgent:
             raise ValueError("I already have a camera")
         camera = CloudCamera()
         camera.set_image_format('Medium Fine JPEG')
+        camera.set_iso('Auto')    
         self.camera = camera
-    
-    @ocs_agent.param('wait_time', default=600., type=float, check=lambda x: x>5)
+
+    @ocs_agent.param('wait_time', default=900., type=float, check=lambda x: x>5)
     @ocs_agent.param('night_sun_el', default=-10, type=float, check=valid_el)
     @ocs_agent.param(
-        'night_shutter', default='5', type=str, check=valid_shutter
+        'night_shutter', default='25', type=str, check=valid_shutter
     )
     @ocs_agent.param('dusk_sun_el', default=0, type=float, check=valid_el)
     @ocs_agent.param(
@@ -82,6 +93,7 @@ class CloudCameraAgent:
         set by the current elevation of the sun
 
         """
+        self.log.info(f"Save directory set to {self.save_dir}")
         with self.lock.acquire_timeout(job='photos-off-sun') as acquired:
             if not acquired:
                 self.log.warn(f"Could not start Process because "
@@ -112,14 +124,30 @@ class CloudCameraAgent:
                 self.camera.set_shutterspeed(speed)
                 target = get_file_from_now(
                     shutter_speed=speed, 
-                    base_dir=self.save_dir
+                    basedir=self.save_dir
                 )
                 
-                self.log.info(self.site.date, sun_el, speed, target)
+                self.log.info(f"Taking photo at {self.site.date}")
                 self.camera.take_photo(target)
+                time.sleep(1)
+                   
+                ## find the newly created file
+                candidates = glob.glob(glob.escape(target) + ".*")
+                self.log.info(f"Found candidates {candidates}")
+                if not candidates:
+                    self.log.error(
+                        f"No file found for {target} after take_photo."
+                    )
+                    return False, "Did not find the correct file"
+                target = max(candidates, key=os.path.getmtime)
 
+                self.log.info(f"Adding {target} to suprsync db")
+                remote = os.path.relpath(target, self.save_dir)
+                self.srfm.add_file( target, remote, self.archive_name)
+                
                 session.data = {"sun_el": sun_el,
-                                "timestamp": time.time()}
+                                "timestamp": time.time(),
+                                "last_image":target,}
                 time.sleep(params['wait_time'])
 
         return True, 'Acquisition exited cleanly.'
@@ -139,6 +167,10 @@ def add_agent_args(parser_in=None):
     pgroup = parser_in.add_argument_group('Agent Options')
     pgroup.add_argument('--save-dir', type=str, default='tmp',
                         help="Directory to save photos in.")
+    pgroup.add_argument('--db-path', type=str, default='suprsync.db',
+                        help="Suprsync database.")
+    pgroup.add_argument('--archive-name', type=str, default='images',
+                        help="Archive name for suprsync.")
     return parser_in
 
 def main(args=None):
@@ -148,14 +180,18 @@ def main(args=None):
 
     # Start logging
     txaio.start_logging(level=environ.get("LOGLEVEL", "info"))
-    
+
     parser = add_agent_args()
     args = site_config.parse_args(
         agent_class='CloudCameraAgent', 
-        parser=parser, args=args
+        parser=parser,
+        args=args,
     )
     agent, runner = ocs_agent.init_site_agent(args)
-    camera = CloudCameraAgent(agent, args.save_dir)
+    camera = CloudCameraAgent(
+        agent, args.save_dir, args.db_path,
+        args.archive_name
+    )
     agent.register_process(
         'take_photos_off_sun',
         camera.take_photos_off_sun,

@@ -18,6 +18,11 @@ def get_parser(parser=None):
         '--shutter-speed', default='1/500', type=str,
         help="Shutter Speed to use:"
     )
+
+    parser.add_argument(
+        '--iso', default='Auto', type=str,
+        help="ISO to use"
+    )
     return parser
 
 if __name__== "__main__":
@@ -30,7 +35,7 @@ if __name__== "__main__":
     camera = CloudCamera()
     camera.set_image_format('Medium Fine JPEG')
     camera.set_shutterspeed(args.shutter_speed)
-
+    camera.set_iso(args.iso)
     wait_time = args.wait
 
     for i in range(args.n):

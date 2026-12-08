@@ -135,6 +135,14 @@ class CloudCamera:
         x.set_value(speed)
         self.camera.set_config(cfg)
         
+    def set_iso(self, speed):
+        """ when in doubt, Auto
+        """
+        cfg = self.camera.get_config()
+        x = cfg.get_child_by_name('iso')
+        x.set_value(speed)
+        self.camera.set_config(cfg)
+
     def set_image_format(self, fmt):
         """TODO: pull choices from self.configs
         """
