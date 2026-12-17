@@ -211,6 +211,11 @@ def add_agent_args(parser_in=None):
                         help="Suprsync database.")
     pgroup.add_argument('--archive-name', type=str, default='images',
                         help="Archive name for suprsync.")
+    pgroup.add_argument('--mode', type=str, default='acq',
+                        choices=['idle', 'acq'],
+                        help="Starting action for the Agent. 'acq' starts "
+                             "take_photos_off_sun with its default "
+                             "parameters; 'idle' waits for a client.")
     return parser_in
 
 def main(args=None):
@@ -237,6 +242,7 @@ def main(args=None):
         'take_photos_off_sun',
         camera.take_photos_off_sun,
         camera._stop_taking_photos,
+        startup=(args.mode == 'acq'),
     )
     
     runner.run(agent, auto_reconnect=True)

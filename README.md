@@ -26,8 +26,13 @@ launched with `ocs-agent-cli`. Add an instance to your site config file:
  'instance-id': 'cloud-camera',
  'arguments': ['--save-dir', '/path/to/photos',
                '--db-path', '/path/to/suprsync.db',
-               '--archive-name', 'images']},
+               '--archive-name', 'images',
+               '--mode', 'acq']},
 ```
+
+With `--mode acq` (the default) the agent starts `take_photos_off_sun` with
+its default parameters as soon as it connects. Use `--mode idle` to start
+without taking photos and launch the process from a client instead.
 
 and start it with:
 
