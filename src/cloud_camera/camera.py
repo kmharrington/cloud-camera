@@ -6,16 +6,24 @@ import subprocess
 import datetime as dt
 import gphoto2 as gp
 
-logging.basicConfig(
-    level=logging.INFO,
-    format="%(asctime)s [%(levelname)s] %(message)s",
-    handlers=[
-        logging.FileHandler("debug.log"),
-        logging.StreamHandler()
-    ]
-)
+# Library code only emits records; where they go is decided by the caller.
+# The OCS agent forwards them to its txaio logger, standalone scripts call
+# setup_file_logging().
+logger = logging.getLogger(__name__)
 
-logger = logging.getLogger()
+
+def setup_file_logging(filename="debug.log", level=logging.INFO):
+    """Log to ``filename`` and the console. For use in standalone scripts,
+    not inside the OCS agent.
+    """
+    logging.basicConfig(
+        level=level,
+        format="%(asctime)s [%(levelname)s] %(message)s",
+        handlers=[
+            logging.FileHandler(filename),
+            logging.StreamHandler()
+        ]
+    )
 
 def kill_monitor():
     out = subprocess.run(["ps", "aux"], capture_output=True)
@@ -170,4 +178,5 @@ class CloudCamera:
             logger.error(e)
 
 if __name__ == "__main__":
+    setup_file_logging()
     camera = CloudCamera()

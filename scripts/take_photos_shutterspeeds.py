@@ -1,7 +1,7 @@
 import os
 import time
 import argparse
-from camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now, setup_file_logging
 from numpy import linspace
 import fractions
 
@@ -38,6 +38,7 @@ def closest_shutter_speed(speed):
 if __name__=="__main__":                                                      
     parser = get_parser(parser=None)
     args = parser.parse_args()
+    setup_file_logging()
 
     camera = CloudCamera()                                                    
     camera.set_image_format('Medium Fine JPEG')

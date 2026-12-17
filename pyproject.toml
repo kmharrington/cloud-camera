@@ -1,0 +1,27 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cloud-camera"
+dynamic = ["version"]
+description = "Control and OCS agent for the cloud camera"
+readme = "README.md"
+requires-python = ">=3.8"
+dependencies = [
+    "gphoto2",
+    "numpy",
+    "ephem",
+    "txaio",
+    "ocs",
+    "socs",
+]
+
+[project.entry-points."ocs.plugins"]
+cloud_camera = "cloud_camera.plugin"
+
+[tool.setuptools.dynamic]
+version = { attr = "cloud_camera.__version__" }
+
+[tool.setuptools.packages.find]
+where = ["src"]

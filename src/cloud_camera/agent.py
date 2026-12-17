@@ -2,6 +2,7 @@
 
 import os
 import glob
+import logging
 import time
 import numpy as np
 import datetime as dt
@@ -12,13 +13,52 @@ from os import environ
 from ocs import ocs_agent, site_config
 from ocs.ocs_twisted import TimeoutLock
 
-from camera import (
+from cloud_camera.camera import (
     CloudCamera, 
     get_file_from_now,
     SHUTTER_SPEEDS,
 )
 
 from socs.db.suprsync import SupRsyncFilesManager
+
+class TxaioHandler(logging.Handler):
+    """Forward standard-library log records to a txaio logger, so messages
+    from cloud_camera.camera end up in the OCS agent log.
+    """
+
+    def __init__(self, log, level=logging.NOTSET):
+        super().__init__(level)
+        self.log = log
+
+    def emit(self, record):
+        try:
+            msg = self.format(record)
+            if record.levelno >= logging.CRITICAL:
+                emit = self.log.critical
+            elif record.levelno >= logging.ERROR:
+                emit = self.log.error
+            elif record.levelno >= logging.WARNING:
+                emit = self.log.warn
+            elif record.levelno >= logging.INFO:
+                emit = self.log.info
+            else:
+                emit = self.log.debug
+            # Pass the text as a field so braces in it aren't treated as
+            # txaio format placeholders.
+            emit("{msg}", msg=msg)
+        except Exception:
+            self.handleError(record)
+
+
+def forward_logging_to_ocs(log, level=logging.INFO):
+    """Route the cloud_camera package's stdlib logging into ``log``."""
+    pkg_logger = logging.getLogger('cloud_camera')
+    handler = TxaioHandler(log)
+    handler.setFormatter(logging.Formatter('%(name)s: %(message)s'))
+    pkg_logger.addHandler(handler)
+    pkg_logger.setLevel(level)
+    pkg_logger.propagate = False
+
 
 def valid_el(el):
     return -90<el<90
@@ -188,6 +228,7 @@ def main(args=None):
         args=args,
     )
     agent, runner = ocs_agent.init_site_agent(args)
+    forward_logging_to_ocs(agent.log)
     camera = CloudCameraAgent(
         agent, args.save_dir, args.db_path,
         args.archive_name
