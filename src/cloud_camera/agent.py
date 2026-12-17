@@ -15,6 +15,7 @@ from ocs.ocs_twisted import TimeoutLock
 
 from cloud_camera.camera import (
     CloudCamera, 
+    CameraInUseError,
     get_file_from_now,
     SHUTTER_SPEEDS,
 )
@@ -110,9 +111,22 @@ class CloudCameraAgent:
         if self.camera is not None:
             raise ValueError("I already have a camera")
         camera = CloudCamera()
-        camera.set_image_format('Medium Fine JPEG')
-        camera.set_iso('Auto')    
+        try:
+            camera.set_image_format('Medium Fine JPEG')
+            camera.set_iso('Auto')
+        except Exception:
+            # Don't leave the USB device claimed by a half-configured camera
+            camera.close()
+            raise
         self.camera = camera
+
+    def release_camera(self):
+        """Close the camera so other processes can claim its USB device."""
+        if self.camera is None:
+            return
+        self.log.info("Releasing camera")
+        self.camera.close()
+        self.camera = None
 
     @ocs_agent.param('wait_time', default=900., type=float, check=lambda x: x>5)
     @ocs_agent.param('night_sun_el', default=-10, type=float, check=valid_el)
@@ -142,53 +156,64 @@ class CloudCameraAgent:
             
             if self.site is None:
                 self.setup_site()
-            if self.camera is None:
-                self.setup_camera()
+            try:
+                if self.camera is None:
+                    self.setup_camera()
 
-            self._running=True
-            self.log.info("Starting to take photos")
+                self._running=True
+                self.log.info("Starting to take photos")
 
-            # Main process loop
-            while self._running:
-                self.site.date  = ephem.Date(dt.datetime.now())
-                sun = ephem.Sun(self.site)
-                sun_el = np.degrees(sun.alt)
+                # Main process loop
+                while self._running:
+                    self.site.date  = ephem.Date(dt.datetime.now())
+                    sun = ephem.Sun(self.site)
+                    sun_el = np.degrees(sun.alt)
                 
-                if sun_el < params['night_sun_el']: #nighttime
-                    speed= params['night_shutter']
-                elif sun_el < params['dusk_sun_el']: #dusk
-                    speed = params['dusk_shutter']
-                else: #daytime
-                    speed = params['day_shutter']
+                    if sun_el < params['night_sun_el']: #nighttime
+                        speed= params['night_shutter']
+                    elif sun_el < params['dusk_sun_el']: #dusk
+                        speed = params['dusk_shutter']
+                    else: #daytime
+                        speed = params['day_shutter']
 
-                self.camera.set_shutterspeed(speed)
-                target = get_file_from_now(
-                    shutter_speed=speed, 
-                    basedir=self.save_dir
-                )
-                
-                self.log.info(f"Taking photo at {self.site.date}")
-                self.camera.take_photo(target)
-                time.sleep(1)
-                   
-                ## find the newly created file
-                candidates = glob.glob(glob.escape(target) + ".*")
-                self.log.info(f"Found candidates {candidates}")
-                if not candidates:
-                    self.log.error(
-                        f"No file found for {target} after take_photo."
+                    self.camera.set_shutterspeed(speed)
+                    target = get_file_from_now(
+                        shutter_speed=speed, 
+                        basedir=self.save_dir
                     )
-                    return False, "Did not find the correct file"
-                target = max(candidates, key=os.path.getmtime)
-
-                self.log.info(f"Adding {target} to suprsync db")
-                remote = os.path.relpath(target, self.save_dir)
-                self.srfm.add_file( target, remote, self.archive_name)
                 
-                session.data = {"sun_el": sun_el,
-                                "timestamp": time.time(),
-                                "last_image":target,}
-                time.sleep(params['wait_time'])
+                    self.log.info(f"Taking photo at {self.site.date}")
+                    self.camera.take_photo(target)
+                    time.sleep(1)
+                   
+                    ## find the newly created file
+                    candidates = glob.glob(glob.escape(target) + ".*")
+                    self.log.info(f"Found candidates {candidates}")
+                    if not candidates:
+                        self.log.error(
+                            f"No file found for {target} after take_photo."
+                        )
+                        return False, "Did not find the correct file"
+                    target = max(candidates, key=os.path.getmtime)
+
+                    self.log.info(f"Adding {target} to suprsync db")
+                    remote = os.path.relpath(target, self.save_dir)
+                    self.srfm.add_file( target, remote, self.archive_name)
+                
+                    session.data = {"sun_el": sun_el,
+                                    "timestamp": time.time(),
+                                    "last_image":target,}
+                    # Sleep in short steps so a stop request releases the
+                    # camera promptly instead of after the full wait.
+                    t_end = time.time() + params['wait_time']
+                    while self._running and time.time() < t_end:
+                        time.sleep(1)
+            except CameraInUseError as e:
+                self.log.error("{msg}", msg=str(e))
+                return False, "Camera USB device is in use by another process"
+            finally:
+                self._running = False
+                self.release_camera()
 
         return True, 'Acquisition exited cleanly.'
 

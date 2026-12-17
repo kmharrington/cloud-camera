@@ -1,4 +1,5 @@
 import os
+import re
 import sys
 import time
 import logging
@@ -44,6 +45,84 @@ def kill_monitor():
         logger.info(f"Killing: {m}")
         proc_num = m.split()[1]
         subprocess.run(["kill", "-9", proc_num])
+
+class CameraInUseError(RuntimeError):
+    """Raised when the camera's USB device is claimed by another process."""
+
+
+def find_camera_usb_path():
+    """Return the /dev/bus/usb path of the first camera gphoto2 detects,
+    or None if it can't be determined.
+    """
+    try:
+        cameras = list(gp.Camera.autodetect())
+    except Exception as e:
+        logger.warning(f"Camera autodetect failed: {e}")
+        return None
+    for _name, port in cameras:
+        # gphoto2 USB ports look like 'usb:001,005' (bus, device)
+        m = re.match(r'usb:(\d+),(\d+)$', port)
+        if m:
+            return f"/dev/bus/usb/{m.group(1)}/{m.group(2)}"
+    return None
+
+
+def processes_using(path):
+    """List (pid, command line) for processes with ``path`` open.
+
+    Only processes whose file descriptors this user can read are checked, so
+    processes owned by other users (without root) are not reported.
+    """
+    # /proc/<pid>/fd links point at resolved paths
+    path = os.path.realpath(path)
+    users = []
+    for pid in os.listdir('/proc'):
+        if not pid.isdigit():
+            continue
+        fd_dir = os.path.join('/proc', pid, 'fd')
+        try:
+            fds = os.listdir(fd_dir)
+        except OSError:
+            continue
+        holds = False
+        for fd in fds:
+            try:
+                if os.readlink(os.path.join(fd_dir, fd)) == path:
+                    holds = True
+                    break
+            except OSError:
+                continue
+        if not holds:
+            continue
+        try:
+            with open(os.path.join('/proc', pid, 'cmdline'), 'rb') as f:
+                cmd = f.read().replace(b'\0', b' ').decode(errors='replace')
+        except OSError:
+            cmd = '?'
+        users.append((int(pid), cmd.strip()))
+    return users
+
+
+def describe_camera_holders():
+    """Build a human readable explanation of who holds the camera."""
+    path = find_camera_usb_path()
+    if path is None:
+        return ("Could not claim the camera's USB device, and could not "
+                "determine which USB device it is.")
+    holders = processes_using(path)
+    if not holders:
+        return (f"Could not claim the camera's USB device {path}, but no "
+                f"process visible to this user has it open. It may be held "
+                f"by another user's process; try `sudo fuser -v {path}`.")
+    lines = [f"Could not claim the camera's USB device {path}. It is open in:"]
+    for pid, cmd in holders:
+        note = " (this Python process)" if pid == os.getpid() else ""
+        lines.append(f"  PID {pid}{note}: {cmd}")
+    lines.append("If this is the OCS agent, stop take_photos_off_sun or take "
+                 "the agent down through the host manager; a killed agent "
+                 "is restarted by the host manager.")
+    return "\n".join(lines)
+
 
 def get_file_from_now(shutter_speed=None, basedir='tmp'):
         """get file from the current time. creates 5 digit ctime 
@@ -99,8 +178,26 @@ class CloudCamera:
                 return None
             kill_monitor()
             time.sleep(2)
-            self.camera.init()
+            try:
+                self.camera.init()
+            except gp.GPhoto2Error as e2:
+                if e2.code != -53:
+                    raise
+                msg = describe_camera_holders()
+                logger.error(msg)
+                self.camera = None
+                raise CameraInUseError(msg) from e2
         return self.camera
+
+    def close(self):
+        """Release the camera's USB device so other processes can use it."""
+        if self.camera is None:
+            return
+        try:
+            self.camera.exit()
+        except gp.GPhoto2Error as e:
+            logger.warning(f"Error while closing camera: {e}")
+        self.camera = None
 
     def get_configs(self):
         """ Recurse through the camera configuration to build an info dump in a dictionary
