@@ -4,7 +4,7 @@ import time
 import subprocess 
 import datetime as dt
 import gphoto2 as gp
-from camera import CloudCamera, logger
+from cloud_camera.camera import CloudCamera, logger
 
 speeds_to_test_night = [
     '30', '20','10','5','1',

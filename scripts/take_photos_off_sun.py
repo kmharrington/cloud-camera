@@ -2,7 +2,7 @@ import time
 import numpy as np
 import datetime as dt
 import ephem
-from camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now
 
 site = ephem.Observer()
 site.long = "-67.787925"

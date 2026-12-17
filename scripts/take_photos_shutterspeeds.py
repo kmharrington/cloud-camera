@@ -1,7 +1,7 @@
 import os
 import time
 import argparse
-from camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now
 from numpy import linspace
 import fractions
 

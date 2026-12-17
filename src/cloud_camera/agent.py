@@ -12,7 +12,7 @@ from os import environ
 from ocs import ocs_agent, site_config
 from ocs.ocs_twisted import TimeoutLock
 
-from camera import (
+from cloud_camera.camera import (
     CloudCamera, 
     get_file_from_now,
     SHUTTER_SPEEDS,

@@ -4,7 +4,7 @@ import time
 import subprocess 
 import datetime as dt
 import gphoto2 as gp
-from camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now
 
 
 camera = CloudCamera()
