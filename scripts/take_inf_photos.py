@@ -4,9 +4,10 @@ import time
 import subprocess 
 import datetime as dt
 import gphoto2 as gp
-from cloud_camera.camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now, setup_file_logging
 
 
+setup_file_logging()
 camera = CloudCamera()
 camera.set_image_format('Medium Fine JPEG')
 

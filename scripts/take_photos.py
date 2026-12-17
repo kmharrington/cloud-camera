@@ -1,7 +1,7 @@
 import os
 import time
 import argparse
-from cloud_camera.camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now, setup_file_logging
 
 def get_parser(parser=None):
     if parser is None:
@@ -28,6 +28,7 @@ def get_parser(parser=None):
 if __name__== "__main__":
     parser = get_parser(parser=None)
     args = parser.parse_args()
+    setup_file_logging()
 
     if args.wait < 1:
         raise ValueError("wait time needs to be more than one second")

@@ -2,13 +2,14 @@ import time
 import numpy as np
 import datetime as dt
 import ephem
-from cloud_camera.camera import CloudCamera, get_file_from_now
+from cloud_camera.camera import CloudCamera, get_file_from_now, setup_file_logging
 
 site = ephem.Observer()
 site.long = "-67.787925"
 site.lat = "-22.95999167"
 site.elev = 5188 #meters, about
 
+setup_file_logging()
 camera = CloudCamera()
 camera.set_image_format('Medium Fine JPEG')
 camera.set_iso('Auto')
